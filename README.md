@@ -53,4 +53,25 @@ conda activate llm-scratch      # 激活环境
 conda deactivate                # 退出环境
 conda env list                  # 查看所有环境
 git status                      # 查看改动
+python check_env.py             # 环境自检（GPU/算力）
 ```
+
+## 环境验证结果（2026-11-03）
+
+```
+Python      : 3.12.16  (D:\miniconda\envs\llm-scratch\python.exe)
+PyTorch     : 2.14.1+cu130  (编译时 CUDA 13.0)
+CUDA 可用   : True
+GPU         : NVIDIA GeForce RTX 4060 Laptop GPU  (8.0 GB, 算力 8.9)
+4096x4096 矩阵乘: 22.3 ms/次  ≈ 6.2 TFLOPS (FP32)
+```
+
+## 编辑器 / IDE
+
+PyCharm、VS Code 中把手动指定解释器为：
+
+```
+D:\miniconda\envs\llm-scratch\python.exe
+```
+
+**git-bash 用户**：若 `conda activate` 报 `UnicodeDecodeError`，先执行 `chcp.com 65001` 再激活（PowerShell / CMD 无此问题）。
