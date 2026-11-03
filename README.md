@@ -4,6 +4,8 @@
 
 参考资源：<https://github.com/rasbt/LLMs-from-scratch>
 
+远程仓库：<https://github.com/minghai678/llm-from-scratch>（私有）
+
 ## 环境
 
 | 项目 | 值 |
