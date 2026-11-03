@@ -1,0 +1,11 @@
+# PyTorch 需要从官方 CUDA 13.0 源安装（Windows 默认 PyPI 上的 torch 为 CPU 版）
+--extra-index-url https://download.pytorch.org/whl/cu130
+
+torch==2.14.1+cu130
+
+# 其余依赖
+numpy>=2.0
+pandas
+matplotlib
+tiktoken
+tqdm

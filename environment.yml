@@ -1,0 +1,8 @@
+# 创建环境：conda env create -f environment.yml
+# 之后按 README 安装 PyTorch CUDA 版本（pip 需指定官方 CUDA 源）
+name: llm-scratch
+channels:
+  - conda-forge
+dependencies:
+  - python=3.12
+  - pip
