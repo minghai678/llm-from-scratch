@@ -43,6 +43,8 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── data/          # 原始语料与处理后数据（不入库）
 ├── models/        # 模型权重 / checkpoint（不入库）
 ├── outputs/       # 训练日志、生成样例、图表（不入库）
+├── docs/          # 文档（课程资料索引、报告草稿）
+├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
 ├── src/           # 源码
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
@@ -87,6 +89,12 @@ GPU         : NVIDIA GeForce RTX 4060 Laptop GPU  (8.0 GB, 算力 8.9)
 
 - 有效批量靠梯度累积获得：micro-batch 4 × 累积 8 = 有效 batch 32（≈32k tokens/step）。
 - 训练前关掉吃显存的桌面程序（浏览器、游戏启动器），可多出 0.5–1 GB。
+
+## 参考资料
+
+课程课件的逐章索引、页码定位和"与作业三的对应关系"见 [docs/课程资料整理.md](docs/课程资料整理.md)（`ppt/` 下 5 章 11 个文件，657 页）。
+
+其中与本题最相关的是 `ppt/5、多模态大模型技术/5.1 - Transformer与大语言模型技术.pdf`（Transformer 结构 p2–34、大语言模型训练 p36–70、LoRA p71）。
 
 ## 编辑器 / IDE
 
