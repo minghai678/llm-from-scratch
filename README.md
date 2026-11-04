@@ -36,6 +36,18 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 
 > PyTorch 的 CUDA 轮子仍走 `download.pytorch.org`，不受上面的 PyPI 镜像影响。
 
+## 模型规模切换
+
+`src/configs.py` 里有两个预设，训练脚本改一个名字即可切换，其余代码不变：
+
+| 预设 | 结构 | 参数量(总/不含embedding) | 实测显存 |
+| --- | --- | --- | --- |
+| `30m` | 6L / 6H / 384D | 30.3M / 10.6M | bs8×512 ≈ 3.0 GB |
+| `124m` | 12L / 12H / 768D | 124.4M / 85.1M | bs4×1024 ≈ 5.2 GB |
+
+两者 `head_dim` 都是 64、词表与上下文长度一致，所以数据管线、分词器、评测代码可复用；
+验证方式是 `python scripts/smoke_test.py`（前向 + 反向 + 生成各跑一遍）。
+
 ## 目录结构
 
 ```
@@ -45,7 +57,8 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── outputs/       # 训练日志、生成样例、图表（不入库）
 ├── docs/          # 文档（课程资料索引、报告草稿）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
-├── src/           # 源码
+├── src/           # 源码（configs.py 模型规模预设、model.py GPT 实现）
+├── scripts/       # 冒烟测试等辅助脚本
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
 ├── environment.yml
