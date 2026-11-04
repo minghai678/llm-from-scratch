@@ -58,12 +58,36 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── docs/          # 文档（课程资料索引、报告草稿）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
 ├── src/           # 源码（configs.py 模型规模预设、model.py GPT 实现）
-├── scripts/       # 冒烟测试等辅助脚本
+├── scripts/       # 语料下载 / 预处理 / 冒烟测试
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
 ├── environment.yml
 └── requirements.txt
 ```
+
+## 数据准备（TinyStories）
+
+语料：[roneneldan/TinyStories](https://huggingface.co/datasets/roneneldan/TinyStories)（CDLA-Sharing-1.0），
+英文童话，语法简单，适合小模型从零训练。
+
+```bash
+# 1. 下载（多线程 Range 分段，单连接被限速时能到 ~5 MB/s）
+python scripts/download_hf.py roneneldan/TinyStories TinyStories-train.txt --threads 24
+python scripts/download_hf.py roneneldan/TinyStories TinyStories-valid.txt --threads 8
+
+# 2. 分词 + 打包成 uint16（GPT-2 BPE，每 token 2 字节）
+python scripts/prepare_data.py --input data/raw/TinyStories-train.txt --split train
+python scripts/prepare_data.py --input data/raw/TinyStories-valid.txt --split val
+```
+
+| 产物 | 大小 | 内容 |
+| --- | --- | --- |
+| `data/raw/TinyStories-train.txt` | 1.79 GiB | 原始文本，故事间以 `<|endoftext|>` 分隔 |
+| `data/processed/train.bin` | 885 MiB | **463.8M tokens**，2,119,494 篇文档，4.15 字符/token |
+| `data/processed/val.bin` | 9 MiB | 4.7M tokens，21,993 篇文档 |
+
+下载实测 6.6 分钟（平均 4.83 MB/s，24 线程）；分词打包 50 秒（8 进程）。
+训练时用 `np.memmap(..., dtype=np.uint16)` 随机取窗口，无需载入内存。
 
 ## 常用命令
 
