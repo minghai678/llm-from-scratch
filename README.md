@@ -44,6 +44,8 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── models/        # 模型权重 / checkpoint（不入库）
 ├── outputs/       # 训练日志、生成样例、图表（不入库）
 ├── src/           # 源码
+├── bench_train.py # 训练吞吐基准（估算可训规模）
+├── check_env.py   # 环境自检
 ├── environment.yml
 └── requirements.txt
 ```
@@ -67,6 +69,24 @@ CUDA 可用   : True
 GPU         : NVIDIA GeForce RTX 4060 Laptop GPU  (8.0 GB, 算力 8.9)
 4096x4096 矩阵乘: 22.3 ms/次  ≈ 6.2 TFLOPS (FP32)
 ```
+
+## 训练规模评估（2026-11-04 实测）
+
+用 `bench_train.py` 在 bf16 + AdamW 下实测（seq=1024，除非注明）：
+
+| 模型 | 层/头/维 | batch×seq | 吞吐 | 峰值显存 | 1e8 tokens | 5e8 tokens |
+| --- | --- | --- | --- | --- | --- | --- |
+| 30M | 6/6/384 | 8×512 | 40.6k tok/s | 3.0 GB | 41 min | 3.4 h |
+| **124M（GPT-2 small）** | 12/12/768 | 4×1024 | **15.6k tok/s** | 5.2 GB | **1.8 h** | **8.9 h** |
+| 124M | 12/12/768 | 8×512 | 16.0k tok/s | 5.2 GB | 1.7 h | 8.7 h |
+| 254M | 16/16/1024 | 2×1024 | 6.8k tok/s | 5.6 GB | 4.1 h | 20.6 h |
+| 355M | 24/16/1024 | 2×1024 | 35 tok/s（显存换页） | 7.5 GB+ | — | — |
+
+结论：**8 GB 显存下 0.1B（124M）是甜点**——单步 4×1024 只占 5.2 GB，剩余空间留给梯度累积；
+0.35B 起会溢出到共享内存，速度掉两个数量级。
+
+- 有效批量靠梯度累积获得：micro-batch 4 × 累积 8 = 有效 batch 32（≈32k tokens/step）。
+- 训练前关掉吃显存的桌面程序（浏览器、游戏启动器），可多出 0.5–1 GB。
 
 ## 编辑器 / IDE
 
