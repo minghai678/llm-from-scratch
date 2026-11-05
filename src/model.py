@@ -31,20 +31,25 @@ class CausalSelfAttention(nn.Module):
         self.c_proj.SCALED_INIT = True      # 残差分支末端做 1/sqrt(2L) 缩放
         self.resid_dropout = nn.Dropout(cfg.dropout)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
+    def forward(self, x: torch.Tensor, past_kv=None):
         B, T, C = x.shape
         q, k, v = self.c_attn(x).split(self.n_embd, dim=2)
         # (B, T, C) -> (B, n_head, T, head_dim)
         q = q.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
         k = k.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
         v = v.view(B, T, self.n_head, C // self.n_head).transpose(1, 2)
+        if past_kv is not None:                 # 推理：把历史 K/V 拼到当前窗口前面
+            k = torch.cat((past_kv[0], k), dim=2)
+            v = torch.cat((past_kv[1], v), dim=2)
         y = F.scaled_dot_product_attention(
             q, k, v,
             dropout_p=self.dropout if self.training else 0.0,
-            is_causal=True,
+            # 无缓存时 q/k 等长，需要下三角掩码；
+            # 有缓存时 q 只有新 token、k/v 全是历史，不存在「未来」，不能用 is_causal
+            is_causal=past_kv is None,
         )
         y = y.transpose(1, 2).contiguous().view(B, T, C)
-        return self.resid_dropout(self.c_proj(y))
+        return self.resid_dropout(self.c_proj(y)), (k, v)
 
 
 class MLP(nn.Module):
@@ -73,10 +78,11 @@ class Block(nn.Module):
         self.ln_2 = nn.LayerNorm(cfg.n_embd, bias=cfg.bias)
         self.mlp = MLP(cfg)
 
-    def forward(self, x: torch.Tensor) -> torch.Tensor:
-        x = x + self.attn(self.ln_1(x))
+    def forward(self, x: torch.Tensor, past_kv=None):
+        attn_out, present = self.attn(self.ln_1(x), past_kv)
+        x = x + attn_out
         x = x + self.mlp(self.ln_2(x))
-        return x
+        return x, present
 
 
 class GPT(nn.Module):
@@ -114,7 +120,7 @@ class GPT(nn.Module):
         pos = torch.arange(T, device=idx.device)
         x = self.transformer.drop(self.transformer.wte(idx) + self.transformer.wpe(pos))
         for block in self.transformer.h:
-            x = block(x)
+            x, _ = block(x)
         x = self.transformer.ln_f(x)
 
         if targets is None:
@@ -147,20 +153,66 @@ class GPT(nn.Module):
         return torch.optim.AdamW(groups, lr=lr, betas=betas, fused=fused)
 
     @torch.no_grad()
-    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None):
-        """朴素逐 token 采样（尚未做 KV cache，124M 上约几十 tok/s）。"""
+    def generate(self, idx, max_new_tokens, temperature=1.0, top_k=None,
+                 top_p=None, use_cache=True):
+        """自回归采样。use_cache=True 时每步只算 1 个 token（复杂度 O(T)）。
+
+        因果掩码保证历史 K/V 不会变，缓存起来即可；数学结果与全量重算完全一致。
+        """
+        out = idx
+        if use_cache:
+            past = None
+            cur = idx
+            for _ in range(max_new_tokens):
+                if out.size(1) >= self.cfg.block_size:      # 到达上下文上限，滚动窗口
+                    out = out[:, -self.cfg.block_size:]
+                    past, cur = None, out
+                logits, past = self.forward_cached(cur, past)
+                idx_next = self._sample(logits[:, -1, :], temperature, top_k, top_p)
+                out = torch.cat((out, idx_next), dim=1)
+                cur = idx_next
+            return out
+
         for _ in range(max_new_tokens):
-            idx_cond = idx[:, -self.cfg.block_size:]
+            idx_cond = out[:, -self.cfg.block_size:]
             logits, _ = self(idx_cond)
-            logits = logits[:, -1, :] / max(temperature, 1e-6)
-            if top_k is not None:
-                k = min(top_k, logits.size(-1))
-                v, _ = torch.topk(logits, k)
-                logits[logits < v[:, [-1]]] = -float("inf")
-            probs = F.softmax(logits, dim=-1)
-            idx_next = torch.multinomial(probs, num_samples=1)
-            idx = torch.cat((idx, idx_next), dim=1)
-        return idx
+            idx_next = self._sample(logits[:, -1, :], temperature, top_k, top_p)
+            out = torch.cat((out, idx_next), dim=1)
+        return out
+
+    def forward_cached(self, idx: torch.Tensor, past_kvs=None):
+        """增量前向：返回最后一个位置的 logits 和新的 K/V 缓存（每层一个 (k, v)）。"""
+        B, T = idx.shape
+        past_len = 0 if past_kvs is None else past_kvs[0][0].size(2)
+        assert past_len + T <= self.cfg.block_size, "缓存 + 新 token 超过 block_size"
+        pos = torch.arange(past_len, past_len + T, device=idx.device)
+        x = self.transformer.drop(self.transformer.wte(idx) + self.transformer.wpe(pos))
+        presents = []
+        for i, block in enumerate(self.transformer.h):
+            pk = None if past_kvs is None else past_kvs[i]
+            x, present = block(x, pk)
+            presents.append(present)
+        x = self.transformer.ln_f(x)
+        return self.lm_head(x[:, [-1], :]), presents
+
+    @staticmethod
+    def _sample(logits: torch.Tensor, temperature: float, top_k, top_p) -> torch.Tensor:
+        if temperature <= 1e-5:                       # 贪心
+            return logits.argmax(dim=-1, keepdim=True)
+        logits = logits / temperature
+        if top_k is not None and top_k > 0:
+            k = min(top_k, logits.size(-1))
+            v, _ = torch.topk(logits, k)
+            logits = logits.masked_fill(logits < v[:, [-1]], float("-inf"))
+        if top_p is not None and 0.0 < top_p < 1.0:   # nucleus sampling
+            sorted_logits, sorted_idx = torch.sort(logits, descending=True, dim=-1)
+            probs = F.softmax(sorted_logits, dim=-1)
+            cum = probs.cumsum(dim=-1)
+            remove = cum - probs > top_p             # 保留累计概率刚超过 p 的最小集合
+            sorted_logits = sorted_logits.masked_fill(remove, float("-inf"))
+            logits = torch.full_like(logits, float("-inf")).scatter(1, sorted_idx, sorted_logits)
+        probs = F.softmax(logits, dim=-1)
+        return torch.multinomial(probs, num_samples=1)
 
 
 def build_model(name_or_cfg: str | GPTConfig, **overrides) -> GPT:

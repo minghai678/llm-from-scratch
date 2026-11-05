@@ -58,7 +58,7 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── docs/          # 文档（课程资料索引、报告草稿）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
 ├── src/           # 源码（configs.py 规模预设、model.py GPT、data.py 数据加载）
-├── scripts/       # 语料下载 / 预处理 / 训练 / 冒烟测试
+├── scripts/       # 语料下载 / 预处理 / 训练 / 生成 / 绘图 / 冒烟测试
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
 ├── environment.yml
@@ -148,6 +148,46 @@ outputs/samples/<run>/samples.txt # 每次评估生成的一段文本
 
 2000 步时的生成样例已经能保持人物一致、有简单因果（"Lily was sad because she didn't know..."），
 验证曲线稳定下降，可以放心放大到 124M。
+
+## 推理与生成
+
+`generate.py` 加载 checkpoint 流式续写；`model.py` 的注意力支持 **KV cache**：
+每步只把新 token 送进网络，历史 K/V 缓存复用，数学结果与全量重算一致。
+
+```bash
+# 单次生成（temperature=0 时退化为贪心）
+python scripts/generate.py --ckpt models/124m-main/ckpt.pt --prompt "Once upon a time" --n 200
+
+# 交互式续写，逐行输入开头
+python scripts/generate.py --ckpt models/124m-main/ckpt.pt --interactive
+
+# 对比 KV cache 与全量重算的加速比（同一 seed，输出应完全一致）
+python scripts/generate.py --ckpt models/30m-2k/ckpt.pt --n 200 --bench
+
+# 训练进行中想跑推理：加 --device cpu，别和训练抢那 8GB 显存
+python scripts/generate.py --ckpt models/30m-2k/ckpt.pt --device cpu
+```
+
+**加速实测**（30M，CPU，`--bench`）：
+
+| 生成长度 | 无缓存 | KV cache | 加速比 | 输出一致 |
+| --- | --- | --- | --- | --- |
+| 32 tokens | 57.1 tok/s | 66.7 tok/s | 1.17× | 是 |
+| 200 tokens | 41.5 tok/s | 58.9 tok/s | 1.42× | 是 |
+
+序列越长收益越大（无缓存每次都要重算全部历史）；GPU 上单步开销更小，长文本生成的差距会更明显。
+
+采样支持 `temperature`、`top_k`、`top_p`（nucleus），`--no-cache` 可回退到朴素实现做对照。
+
+## 训练曲线
+
+```bash
+python scripts/plot_metrics.py                    # 画 outputs/logs 下所有 run
+python scripts/plot_metrics.py --runs 124m-main --smooth 50
+```
+
+输出 `outputs/figures/loss_curves.png`：左图训练 loss（细线原始值 + 粗线滑动平均），
+右图验证 loss。纯 CPU + matplotlib，训练进行中随时可跑；自动找 Windows 中文字体，找不到退回英文标签。
 
 ## 常用命令
 
