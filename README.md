@@ -133,6 +133,9 @@ GPU         : NVIDIA GeForce RTX 4060 Laptop GPU  (8.0 GB, 算力 8.9)
 
 其中与本题最相关的是 `ppt/5、多模态大模型技术/5.1 - Transformer与大语言模型技术.pdf`（Transformer 结构 p2–34、大语言模型训练 p36–70、LoRA p71）。
 
+训练背后的完整数学推导（目标函数、注意力、反向传播、初始化、AdamW、混合精度、采样）
+见 [docs/训练数学原理.md](docs/训练数学原理.md)，每一节都标注了对应的代码行号。
+
 ## 编辑器 / IDE
 
 PyCharm、VS Code 中把手动指定解释器为：
