@@ -43,3 +43,28 @@ class TokenDataset:
     def eval_offsets(self, n_batches: int) -> np.ndarray:
         """在整个文件上均匀取 n_batches 个起点，避免只看开头（开头可能更简单）。"""
         return np.linspace(0, len(self.data) - self.block_size - 2, n_batches, dtype=np.int64)
+
+
+class SFTDataset(TokenDataset):
+    """SFT 数据：多读一个 uint8 掩码文件，mask=1 的位置才算 loss。
+
+    提示词（Features/Words/Summary/Story: 这些行）mask=0，故事正文 mask=1；
+    目标 y 在 mask=0 处填 -1，正好被 `F.cross_entropy(ignore_index=-1)` 忽略。
+    """
+
+    def __init__(self, token_path: str, mask_path: str, block_size: int, device: str = "cpu"):
+        super().__init__(token_path, block_size, device)
+        self.mask = np.memmap(mask_path, dtype=np.uint8, mode="r")
+        if len(self.mask) != len(self.data):
+            raise ValueError(f"掩码长度 {len(self.mask)} 与 token 数 {len(self.data)} 不一致")
+
+    def _stack(self, ix: np.ndarray):
+        T = self.block_size
+        x = np.stack([self.data[i:i + T] for i in ix]).astype(np.int64)
+        y = np.stack([self.data[i + 1:i + 1 + T] for i in ix]).astype(np.int64)
+        m = np.stack([self.mask[i + 1:i + 1 + T] for i in ix]).astype(np.int64)
+        y = np.where(m > 0, y, -1)
+        return (
+            torch.from_numpy(x).to(self.device, non_blocking=True),
+            torch.from_numpy(y).to(self.device, non_blocking=True),
+        )

@@ -36,7 +36,7 @@ import tiktoken
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from src.configs import describe, get_config        # noqa: E402
-from src.data import TokenDataset                   # noqa: E402
+from src.data import SFTDataset, TokenDataset      # noqa: E402
 from src.model import build_model                   # noqa: E402
 
 PROMPT = "Once upon a time, there was a little girl named"
@@ -120,13 +120,19 @@ def main() -> None:
     ap.add_argument("--data-dir", default="data/processed")
     ap.add_argument("--out-dir", default="models")
     ap.add_argument("--run-name", default="")
-    ap.add_argument("--resume", default="", help="checkpoint 路径")
+    ap.add_argument("--resume", default="", help="checkpoint 路径（含优化器，可续训）")
+    ap.add_argument("--init", default="", help="只加载权重（如从预训练模型开始 SFT）")
+    ap.add_argument("--sft", action="store_true",
+                    help="用 sft_train.bin/.mask（只对故事正文算 loss）")
     ap.add_argument("--seed", type=int, default=1337)
+    ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
     device = "cuda" if torch.cuda.is_available() else "cpu"
+    if args.device != "auto":
+        device = args.device
     amp = device == "cuda"
 
     cfg = get_config(args.model, dropout=args.dropout)
@@ -135,7 +141,10 @@ def main() -> None:
     if args.warmup == 0:
         args.warmup = max(100, int(args.max_iters * 0.02))
     if args.lr == 0.0:
-        args.lr = 1e-3 if args.model == "30m" else 6e-4
+        if args.sft:
+            args.lr = 1e-4
+        else:
+            args.lr = 1e-3 if args.model == "30m" else 6e-4
     min_lr = args.lr * args.min_lr_ratio
 
     run = args.run_name or f"{args.model}-bs{args.batch_size}x{args.grad_accum}-seq{cfg.block_size}"
@@ -147,8 +156,14 @@ def main() -> None:
     log_path = log_dir / "train.jsonl"
     samples_path = sample_dir / "samples.txt"
 
-    train_data = TokenDataset(f"{args.data_dir}/train.bin", cfg.block_size, device)
-    val_data = TokenDataset(f"{args.data_dir}/val.bin", cfg.block_size, device)
+    if args.sft:
+        train_data = SFTDataset(f"{args.data_dir}/sft_train.bin",
+                                f"{args.data_dir}/sft_train.mask", cfg.block_size, device)
+        val_data = SFTDataset(f"{args.data_dir}/sft_val.bin",
+                              f"{args.data_dir}/sft_val.mask", cfg.block_size, device)
+    else:
+        train_data = TokenDataset(f"{args.data_dir}/train.bin", cfg.block_size, device)
+        val_data = TokenDataset(f"{args.data_dir}/val.bin", cfg.block_size, device)
     val_offsets = val_data.eval_offsets(args.eval_batches * args.batch_size)
 
     model = build_model(cfg).to(device)
@@ -156,6 +171,10 @@ def main() -> None:
         weight_decay=args.weight_decay, lr=args.lr, betas=(args.beta1, args.beta2))
 
     start_step, best_val = 0, float("inf")
+    if args.init:
+        ck = torch.load(args.init, map_location=device, weights_only=False)
+        model.load_state_dict(ck["model"])
+        print(f"从 {args.init} 初始化权重（该 checkpoint 训到 step {ck.get('step', 0)}）")
     if args.resume:
         ckpt = torch.load(args.resume, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model"])

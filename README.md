@@ -58,7 +58,7 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── docs/          # 文档（课程资料索引、报告草稿）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
 ├── src/           # 源码（configs.py 规模预设、model.py GPT、data.py 数据加载）
-├── scripts/       # 语料下载 / 预处理 / 训练 / 生成 / 绘图 / 冒烟测试
+├── scripts/       # 语料下载 / 预处理（预训练 + SFT）/ 训练 / 生成 / 绘图 / 冒烟测试
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
 ├── environment.yml
@@ -89,6 +89,30 @@ python scripts/prepare_data.py --input data/raw/TinyStories-valid.txt --split va
 下载实测 6.6 分钟（平均 4.83 MB/s，24 线程）；分词打包 50 秒（8 进程）。
 训练时用 `np.memmap(..., dtype=np.uint16)` 随机取窗口，无需载入内存。
 
+### SFT 数据（指令微调）
+
+预训练只学「续写」，要做「按指令写故事」还得在
+[roneneldan/TinyStoriesInstruct](https://huggingface.co/datasets/roneneldan/TinyStoriesInstruct) 上再训一轮。
+每个样本是 `Features / Words / Summary` 组成的指令 + `Story:` 后面的正文：
+
+```bash
+# 1. 下载（2.48 GB，16 线程约 6 分钟）
+python scripts/download_hf.py roneneldan/TinyStoriesInstruct TinyStories-Instruct-train.txt \
+    --threads 16 --endpoint https://hf-mirror.com
+
+# 2. 打包成 token + 掩码（只对 Story: 之后的正文算 loss）
+python scripts/prepare_sft.py --input data/raw/TinyStories-Instruct-train.txt
+```
+
+| 产物 | 大小 | 内容 |
+| --- | --- | --- |
+| `data/processed/sft_train.bin` | 1.17 GiB | **626.1M tokens**，2,426,863 篇，平均 258 token/篇 |
+| `data/processed/sft_train.mask` | 583 MiB | 每 token 一字节，1 = 故事正文（算 loss），0 = 指令（忽略） |
+| `data/processed/sft_val.bin` | 24 MiB | 12.8M tokens，49,529 篇 |
+
+指令部分平均 43 token、正文 220 token，**只有 84.5% 的 token 参与 loss**。
+`Story:` 有两种排版（同行接正文 / 空一行），脚本已统一处理。
+
 ## 训练
 
 ```bash
@@ -104,6 +128,10 @@ python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-ac
 # 断点续训
 python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-accum 8 \
     --resume models/124m-bs4x8-seq1024/ckpt.pt
+
+# SFT：从预训练权重出发，只对故事正文算 loss（约 1.2 小时，64M tokens）
+python scripts/train.py --sft --init models/124m-main/best.pt --model 124m \
+    --max-iters 2000 --batch-size 4 --grad-accum 8 --eval-interval 200 --run-name sft-124m
 ```
 
 参数说明：
@@ -117,7 +145,9 @@ python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-ac
 | `--warmup` | 0 | 0 表示 `max_iters` 的 2% |
 | `--lr` | 0 | 0 表示按规模自动选（30m→1e-3，124m→6e-4） |
 | `--eval-interval` | 250 | 每 N 步评估一次验证集 + 存盘 + 生成样例 |
-| `--resume` | 空 | checkpoint 路径 |
+| `--resume` | 空 | checkpoint 路径（含优化器，可续训） |
+| `--init` | 空 | 只加载权重：SFT 从预训练模型出发时用 |
+| `--sft` | 关 | 读 `sft_*.bin/.mask`，只在故事正文上算 loss |
 
 产物（均不入库）：
 
