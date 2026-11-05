@@ -57,8 +57,8 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 ├── outputs/       # 训练日志、生成样例、图表（不入库）
 ├── docs/          # 文档（课程资料索引、报告草稿）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
-├── src/           # 源码（configs.py 模型规模预设、model.py GPT 实现）
-├── scripts/       # 语料下载 / 预处理 / 冒烟测试
+├── src/           # 源码（configs.py 规模预设、model.py GPT、data.py 数据加载）
+├── scripts/       # 语料下载 / 预处理 / 训练 / 冒烟测试
 ├── bench_train.py # 训练吞吐基准（估算可训规模）
 ├── check_env.py   # 环境自检
 ├── environment.yml
@@ -88,6 +88,56 @@ python scripts/prepare_data.py --input data/raw/TinyStories-valid.txt --split va
 
 下载实测 6.6 分钟（平均 4.83 MB/s，24 线程）；分词打包 50 秒（8 进程）。
 训练时用 `np.memmap(..., dtype=np.uint16)` 随机取窗口，无需载入内存。
+
+## 训练
+
+```bash
+# 冒烟：30M 跑 300 步，约 25 秒，确认 loss 从 10.8 往下降
+python scripts/train.py --model 30m --max-iters 300 --batch-size 8 --seq-len 512 --eval-interval 150
+
+# 30M 验证管线：1 万步（41M tokens），约 17 分钟
+python scripts/train.py --model 30m --max-iters 10000 --batch-size 8 --seq-len 512
+
+# 124M 正式训练：1 epoch = 113,232 步（463.8M tokens），约 8.3 小时
+python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-accum 8
+
+# 断点续训
+python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-accum 8 \
+    --resume models/124m-bs4x8-seq1024/ckpt.pt
+```
+
+参数说明：
+
+| 参数 | 默认 | 说明 |
+| --- | --- | --- |
+| `--model` | `30m` | 规模预设，`30m` / `124m` |
+| `--batch-size` / `--grad-accum` | 8 / 1 | 单步 micro-batch 与梯度累积，乘积是等效 batch |
+| `--seq-len` | 0 | 0 表示用预设的 `block_size` |
+| `--max-iters` | 2000 | 总步数；**余弦调度的终点，续训时不要改** |
+| `--warmup` | 0 | 0 表示 `max_iters` 的 2% |
+| `--lr` | 0 | 0 表示按规模自动选（30m→1e-3，124m→6e-4） |
+| `--eval-interval` | 250 | 每 N 步评估一次验证集 + 存盘 + 生成样例 |
+| `--resume` | 空 | checkpoint 路径 |
+
+产物（均不入库）：
+
+```
+models/<run>/ckpt.pt        # 模型 + 优化器 + 步数 + 配置，可续训
+models/<run>/best.pt        # 验证集最优权重
+models/<run>/summary.json   # 步数、token 数、参数量、最佳 val_loss、耗时
+outputs/logs/<run>/train.jsonl   # 每步 loss / lr / tok/s，评估时追加 val_loss
+outputs/samples/<run>/samples.txt # 每次评估生成的一段文本
+```
+
+**冒烟实测**（30M，300 步，1.23M tokens，25 秒）：
+
+| 步数 | val_loss | PPL |
+| --- | --- | --- |
+| 150 | 4.194 | 66.3 |
+| 300 | 3.868 | 47.8 |
+
+初始 loss 约 10.8（≈ ln 50257），300 步后已能写出语序基本正确的童话开头，
+说明架构、数据管线、学习率调度三者的衔接是通的。
 
 ## 常用命令
 
