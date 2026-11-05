@@ -48,6 +48,30 @@ pip config set global.index-url https://pypi.tuna.tsinghua.edu.cn/simple
 两者 `head_dim` 都是 64、词表与上下文长度一致，所以数据管线、分词器、评测代码可复用；
 验证方式是 `python scripts/smoke_test.py`（前向 + 反向 + 生成各跑一遍）。
 
+## 架构变体与消融
+
+配置里留了 4 个开关，默认全是 GPT-2 原味；改一个参数就能训练 LLaMA 式组件：
+
+| 开关 | 取值 | 默认 | 说明 |
+| --- | --- | --- | --- |
+| `pos_emb` | `learned` / `rope` | `learned` | RoPE 用旋转矩阵编码相对位置，替代可学习位置表（少 0.4M 参数，长度外推更好） |
+| `norm` | `layernorm` / `rmsnorm` | `layernorm` | RMSNorm 去掉均值中心化和 bias，少一次减均值 |
+| `mlp` | `gelu` / `swiglu` | `gelu` | SwiGLU 门控前馈，隐层 8/3 倍，三矩阵参数量与 GELU 版持平 |
+| `tie_embeddings` | `True` / `False` | `True` | 输出头与输入词嵌入共享权重 |
+
+```bash
+# 只换位置编码
+python scripts/train.py --model 30m --pos-emb rope --run-name 30m-rope
+
+# 三个组件全换（LLaMA 式）
+python scripts/train.py --model 124m --pos-emb rope --norm rmsnorm --mlp swiglu
+
+# 一次性跑 5 个 30M 变体（每个 5000 步 ≈ 20.5M tokens，约 9 分钟）
+python scripts/ablate.py
+```
+
+默认开关组合与历史 checkpoint 完全兼容（state_dict key 不变），旧权重可直接加载。
+
 ## 目录结构
 
 ```

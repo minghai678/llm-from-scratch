@@ -126,6 +126,11 @@ def main() -> None:
                     help="用 sft_train.bin/.mask（只对故事正文算 loss）")
     ap.add_argument("--seed", type=int, default=1337)
     ap.add_argument("--device", default="auto", choices=["auto", "cuda", "cpu"])
+    # —— 结构消融开关（默认 GPT-2 原味）——
+    ap.add_argument("--pos-emb", default="learned", choices=["learned", "rope"])
+    ap.add_argument("--norm", default="layernorm", choices=["layernorm", "rmsnorm"])
+    ap.add_argument("--mlp", default="gelu", choices=["gelu", "swiglu"])
+    ap.add_argument("--no-tie", action="store_true", help="输出头与词嵌入不共享")
     args = ap.parse_args()
 
     torch.manual_seed(args.seed)
@@ -135,7 +140,8 @@ def main() -> None:
         device = args.device
     amp = device == "cuda"
 
-    cfg = get_config(args.model, dropout=args.dropout)
+    cfg = get_config(args.model, dropout=args.dropout, pos_emb=args.pos_emb,
+                     norm=args.norm, mlp=args.mlp, tie_embeddings=not args.no_tie)
     if args.seq_len:
         cfg.block_size = args.seq_len
     if args.warmup == 0:
@@ -147,7 +153,9 @@ def main() -> None:
             args.lr = 1e-3 if args.model == "30m" else 6e-4
     min_lr = args.lr * args.min_lr_ratio
 
-    run = args.run_name or f"{args.model}-bs{args.batch_size}x{args.grad_accum}-seq{cfg.block_size}"
+    base_run = f"{args.model}-bs{args.batch_size}x{args.grad_accum}-seq{cfg.block_size}"
+    tag = cfg.variant()
+    run = args.run_name or (f"{base_run}-{tag}" if tag else base_run)
     out_dir = Path(args.out_dir) / run
     log_dir = Path("outputs/logs") / run
     sample_dir = Path("outputs/samples") / run
