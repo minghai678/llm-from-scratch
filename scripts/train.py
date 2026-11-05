@@ -180,9 +180,13 @@ def main() -> None:
 
     start_step, best_val = 0, float("inf")
     if args.init:
-        ck = torch.load(args.init, map_location=device, weights_only=False)
+        # 只取权重：整个 ckpt 里的优化器状态有 1.5GB，map_location=cuda 会直接占满显存
+        ck = torch.load(args.init, map_location="cpu", weights_only=False)
         model.load_state_dict(ck["model"])
         print(f"从 {args.init} 初始化权重（该 checkpoint 训到 step {ck.get('step', 0)}）")
+        del ck
+        if device == "cuda":
+            torch.cuda.empty_cache()
     if args.resume:
         ckpt = torch.load(args.resume, map_location=device, weights_only=False)
         model.load_state_dict(ckpt["model"])
@@ -193,6 +197,7 @@ def main() -> None:
             print(f"[警告] checkpoint 的 max_iters={saved_iters}，当前 {args.max_iters}；"
                   f"余弦调度会以当前值为准，必要时请保持一致")
         print(f"从 {args.resume} 恢复：step {start_step}，best_val {best_val:.4f}")
+        del ckpt
 
     tokens_per_step = args.batch_size * cfg.block_size * args.grad_accum
     total_tokens = tokens_per_step * args.max_iters
