@@ -233,6 +233,20 @@ python scripts/generate.py --ckpt models/30m-2k/ckpt.pt --device cpu
 
 采样支持 `temperature`、`top_k`、`top_p`（nucleus），`--no-cache` 可回退到朴素实现做对照。
 
+## 本地网页 Demo
+
+零第三方依赖（Python 标准库 `http.server`），加载 SFT 后的模型，浏览器里填
+`Summary / Words / Features` 就能生成故事：
+
+```bash
+python scripts/webapp.py                      # 默认 http://127.0.0.1:7860
+```
+
+- 模型只加载一次，KV cache 推理，单条 140 token 约 1 秒（**100–150 tok/s**）；
+- 界面带 temperature（0.1–1.4）与长度滑杆，对应报告 §6.3 的三档温度实验；
+- 无头截图：`/?auto=1&temp=0.7&n=140` 会先生成再返回完整页面，可直接用
+  `msedge --headless=new --screenshot=...` 截（`outputs/figures/demo_t*.png` 即由此生成）。
+
 ## 训练曲线
 
 ```bash
