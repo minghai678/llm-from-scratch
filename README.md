@@ -156,6 +156,11 @@ python scripts/train.py --model 124m --max-iters 113232 --batch-size 4 --grad-ac
 # SFT：从预训练权重出发，只对故事正文算 loss（约 1.2 小时，64M tokens）
 python scripts/train.py --sft --init models/124m-main/best.pt --model 124m \
     --max-iters 2000 --batch-size 4 --grad-accum 8 --eval-interval 200 --run-name sft-124m
+
+# SFT 到 modern 架构：开关必须与 checkpoint 一致（train.py 会校验并给出提示）
+python scripts/train.py --sft --init models/124m-modern/best.pt --model 124m \
+    --pos-emb rope --norm rmsnorm --mlp swiglu \
+    --max-iters 2000 --batch-size 3 --grad-accum 11 --eval-interval 200 --run-name sft-124m-modern
 ```
 
 参数说明：
@@ -265,6 +270,7 @@ conda deactivate                # 退出环境
 conda env list                  # 查看所有环境
 git status                      # 查看改动
 python check_env.py             # 环境自检（GPU/算力）
+python scripts/eval_adherence.py --ckpts models/sft-124m/best.pt models/sft-124m-modern/best.pt \n    --labels "基线+SFT" "modern+SFT"   # 指令遵循度（关键词召回/格式/长度）
 ```
 
 ## 环境验证结果（2026-11-03）

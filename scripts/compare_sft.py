@@ -49,13 +49,16 @@ def main() -> None:
     ap.add_argument("--seed", type=int, default=1234)
     ap.add_argument("--device", default="cuda")
     ap.add_argument("--out", default="outputs/samples/sft_compare.txt")
+    ap.add_argument("--label-base", default="预训练（未 SFT）")
+    ap.add_argument("--label-sft", default="SFT 之后")
     args = ap.parse_args()
 
     import tiktoken
     enc = tiktoken.get_encoding("gpt2")
     tok = lambda s: torch.tensor([enc.encode_ordinary(s)], device=args.device)  # noqa: E731
 
-    models = {"预训练（未 SFT）": load(args.base, args.device), "SFT 之后": load(args.sft, args.device)}
+    models = {args.label_base: load(args.base, args.device),
+              args.label_sft: load(args.sft, args.device)}
 
     lines: list[str] = []
     for i, prompt in enumerate(PROMPTS, 1):

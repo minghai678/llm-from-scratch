@@ -23,6 +23,9 @@ models/*
 !models/.gitkeep
 outputs/*
 !outputs/.gitkeep
+!outputs/figures/
+!outputs/figures/*.png
+!outputs/samples/*.txt
 *.pth
 *.pt
 *.bin

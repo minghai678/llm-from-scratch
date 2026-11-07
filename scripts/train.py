@@ -182,6 +182,14 @@ def main() -> None:
     if args.init:
         # 只取权重：整个 ckpt 里的优化器状态有 1.5GB，map_location=cuda 会直接占满显存
         ck = torch.load(args.init, map_location="cpu", weights_only=False)
+        was = ck.get("cfg", {})
+        diff = [k for k in ("pos_emb", "norm", "mlp", "tie_embeddings")
+                if k in was and getattr(cfg, k) != was[k]]
+        if diff:
+            raise SystemExit(
+                "checkpoint 架构与当前配置不一致：" +
+                ", ".join(f"{k}={getattr(cfg, k)!r}（应为 {was[k]!r}）" for k in diff) +
+                "\n请补上对应开关，例如 --pos-emb rope --norm rmsnorm --mlp swiglu")
         model.load_state_dict(ck["model"])
         print(f"从 {args.init} 初始化权重（该 checkpoint 训到 step {ck.get('step', 0)}）")
         del ck
