@@ -5,12 +5,19 @@
   - fmt：是否直接进入正文（不复读 Summary/Words/Features）；
   - len：生成到 EOT 或长度上限时的实际 token 数。
 
-    python scripts/eval_adherence.py --ckpts models/sft-124m/best.pt models/sft-124m-modern/best.pt \
-        --labels 基线+SFT modern+SFT
+两个模型对同一个 case、同一个 seed 用的是同一段提示词与同一段随机数，
+所以逐条结果可以配对。--out 写出的 JSON 交给 scripts/analyze_adherence.py
+做配对检验（McNemar / 配对 bootstrap / 按 case 的符号翻转置换检验）。
+
+    python scripts/eval_adherence.py --ckpts models/sft-124m/best.pt \
+        models/sft-124m-modern/best.pt --labels 基线+SFT modern+SFT \
+        --seeds 1 2 3 4 5 6 7 8 9 10 --out outputs/adherence.json
 """
+
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -50,6 +57,8 @@ def main() -> None:
     ap.add_argument("--temperature", type=float, default=0.8)
     ap.add_argument("--top-k", type=int, default=50)
     ap.add_argument("--device", default="cuda")
+    ap.add_argument("--out", default="outputs/adherence.json")
+    ap.add_argument("--text-chars", type=int, default=400, help="JSON 里保存多少字符的生成文本")
     args = ap.parse_args()
     labels = args.labels or [Path(p).parent.name for p in args.ckpts]
 
@@ -58,28 +67,47 @@ def main() -> None:
 
     print(f"{'model':>18} | {'kw recall':>9} | {'format':>6} | {'avg len':>7}")
     print("-" * 52)
+    out: dict = {"n": args.n, "temperature": args.temperature, "top_k": args.top_k,
+                 "seeds": args.seeds, "cases": [c[0] for c in CASES], "models": {}}
     for label, path in zip(labels, args.ckpts):
         model = load(path, args.device)
         kw_hit = kw_total = fmt_ok = total = 0
         lens: list[int] = []
-        for summary, words, keys in CASES:
+        items: list[dict] = []
+        for ci, (summary, words, keys) in enumerate(CASES):
             prompt = f"Summary: {summary}\nWords: {words}\nFeatures: Dialogue, MoralValue\nStory:"
             ids = enc.encode_ordinary(prompt)
             for seed in args.seeds:
                 torch.manual_seed(seed)
-                out = model.generate(torch.tensor([ids], device=args.device),
+                row = model.generate(torch.tensor([ids], device=args.device),
                                      args.n, args.temperature, args.top_k)
-                text = enc.decode(out[0, len(ids):].tolist())
+                text = enc.decode(row[0, len(ids):].tolist())
                 low = text.lower()
-                kw_hit += sum(k in low for k in keys)
-                kw_total += len(keys)
-                fmt_ok += int(not low.lstrip().startswith(("summary:", "words:", "features:")))
-                lens.append(len(out[0]) - len(ids))
+                hits = [int(k in low) for k in keys]
+                fmt = int(not low.lstrip().startswith(("summary:", "words:", "features:")))
+                kw_hit += sum(hits)
+                kw_total += len(hits)
+                fmt_ok += fmt
+                length = len(row[0]) - len(ids)
+                lens.append(length)
                 total += 1
-        print(f"{label:>18} | {kw_hit}/{kw_total} {kw_hit / kw_total:>7.2%} | {fmt_ok}/{total} | {sum(lens) / len(lens):>7.1f}")
+                items.append({
+                    "case": ci, "seed": seed, "keys": keys, "hits": hits,
+                    "kw_recall": sum(hits) / len(hits), "all_hit": int(all(hits)),
+                    "fmt_ok": fmt, "length": length,
+                    "text": text[:args.text_chars],
+                })
+        out["models"][label] = {"ckpt": path, "items": items}
+        print(f"{label:>18} | {kw_hit}/{kw_total} {kw_hit / kw_total:>7.2%} | "
+              f"{fmt_ok}/{total} | {sum(lens) / len(lens):>7.1f}")
         del model
         if args.device == "cuda":
             torch.cuda.empty_cache()
+
+    p = Path(args.out)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(out, ensure_ascii=False, indent=2), encoding="utf-8")
+    print(f"\n已写入 {p}")
 
 
 if __name__ == "__main__":

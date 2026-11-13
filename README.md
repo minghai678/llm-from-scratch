@@ -301,6 +301,61 @@ GPU         : NVIDIA GeForce RTX 4060 Laptop GPU  (8.0 GB, 算力 8.9)
 - 有效批量靠梯度累积获得：micro-batch 4 × 累积 8 = 有效 batch 32（≈32k tokens/step）。
 - 训练前关掉吃显存的桌面程序（浏览器、游戏启动器），可多出 0.5–1 GB。
 
+## 分析脚本与可复现实验（2026-11 新增）
+
+报告里的每个数字都能用下面的脚本重算；`scripts/run_*.sh` 是串行编排，GPU 忙时可直接改参数单独跑。
+
+```bash
+# 配对评估：同一组验证 batch 上逐 batch 配对 t 检验（不是比两个 best_val）
+python scripts/eval_paired.py --ckpts models/124m-main/best.pt models/124m-modern/best.pt \
+    --labels 基线 modern --out outputs/paired_124m.json
+python scripts/eval_paired.py --ckpts models/ablate-baseline/best.pt models/ablate-rope/best.pt \
+    models/ablate-rmsnorm/best.pt models/ablate-swiglu/best.pt models/ablate-modern/best.pt \
+    --labels baseline RoPE RMSNorm SwiGLU modern --out outputs/paired_ablation.json
+python scripts/eval_paired.py --sft --ckpts models/sft-124m/best.pt models/sft-124m-modern/best.pt \
+    --labels 基线+SFT modern+SFT --out outputs/paired_sft.json
+
+# 等墙钟：从 train.jsonl 的 tok/s 积分重建墙钟，导出 outputs/isotime.json
+python scripts/analyze_isotime.py
+
+# 训练口径吞吐/显存基准（bs × grad_accum，20 次真实更新）
+python scripts/bench_train_step.py --configs baseline modern --batch-size 2 --grad-accum 16
+
+# 依从性：逐条 JSON + McNemar 精确检验（8 prompt × 10 seed）
+python scripts/eval_adherence.py --ckpts models/sft-124m/best.pt models/sft-124m-modern/best.pt \
+    --labels "基线+SFT" "modern+SFT" --seeds 1 2 3 4 5 6 7 8 9 10 --out outputs/adherence.json
+python scripts/analyze_adherence.py
+
+# 2×2 因子实验：30M 跑 27k 步（3.7 token/参数）与 124M 跑 2.6k 步（0.68）
+bash scripts/run_factorial.sh
+python scripts/analyze_factorial.py   # 2x2 表与交互项
+python scripts/plot_factorial.py      # -> fig8_factorial.png
+# 30M 消融补 seed 1/2，给误差棒
+bash scripts/run_seeds.sh && python scripts/aggregate_seeds.py
+
+# 控制格：124M 跑 2,048 万 token、seq 512，与 30M@0.68 同 token 同步数、只变规模
+bash scripts/run_control.sh
+
+# 解码参数扫描：温度 0.3/0.7/0.8/1.0 与 top-p 0.9（8 prompt × 10 seed）
+python scripts/eval_decoding.py        # -> outputs/decoding.json
+python scripts/analyze_decoding.py     # 逐设置配对：关键词 McNemar、d2 配对差
+
+# 逐位置验证损失：收益集中在长距离位置还是均匀分布
+python scripts/analyze_position.py     # -> outputs/position_loss.json
+
+# 汇总 models/*/summary.json，生成附录 F 的运行清单
+python scripts/make_run_table.py       # -> outputs/run_table.md
+
+# 打包提交用源码（不含数据、权重与训练日志）
+python scripts/make_source_zip.py      # -> outputs/作业三_源代码.zip
+
+# 出图与 PDF（Markdown → HTML → Edge headless 打印，MathJax 走 CDN）
+python scripts/plot_report_figures.py
+python scripts/build_report_pdf.py      # -> outputs/报告正文.pdf
+```
+
+依赖：配对评估与统计只用 numpy/scipy；PDF 需要 markdown（`pip install markdown`）与 Edge。
+
 ## 参考资料
 
 课程课件的逐章索引、页码定位和"与作业三的对应关系"见 [docs/课程资料整理.md](docs/课程资料整理.md)（`ppt/` 下 5 章 11 个文件，657 页）。

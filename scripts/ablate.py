@@ -43,14 +43,18 @@ def main() -> None:
     ap.add_argument("--device", default="cuda", choices=["cuda", "cpu", "auto"])
     ap.add_argument("--only", default="", help="只跑某个变体名")
     ap.add_argument("--force", action="store_true", help="已有结果也重跑")
-    ap.add_argument("--out", default="outputs/ablation.json")
+    ap.add_argument("--seed", type=int, default=1337)
+    ap.add_argument("--suffix", default="", help="run 名后缀；seed≠1337 时默认自动加 -s<seed>")
+    ap.add_argument("--out", default="", help="默认 outputs/ablation<suffix>.json")
     args = ap.parse_args()
 
+    tag = args.suffix or ("" if args.seed == 1337 else f"-s{args.seed}")
+    out = Path(args.out or f"outputs/ablation{tag}.json")
     rows: list[dict] = []
     for name, extra in VARIANTS:
         if args.only and name != args.only:
             continue
-        run = f"ablate-{name}"
+        run = f"ablate-{name}{tag}"
         summary = Path("models") / run / "summary.json"
         if summary.exists() and not args.force:
             print(f"[skip] {name} 已有结果：{summary}")
@@ -62,6 +66,7 @@ def main() -> None:
                 "--seq-len", str(args.seq_len),
                 "--eval-interval", str(args.eval_interval),
                 "--device", args.device,
+                "--seed", str(args.seed),
                 "--run-name", run,
                 *extra,
             ]
@@ -96,11 +101,10 @@ def main() -> None:
         print(f"{r['variant']:<10} {r['params']/1e6:8.2f}M {r['best_val_loss']:9.4f} "
               f"{r['ppl']:7.2f} {delta:>10}")
 
-    out = Path(args.out)
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps({
         "model": "30m", "steps": args.max_iters,
-        "tokens": rows[0]["tokens"], "seed": 1337,
+        "tokens": rows[0]["tokens"], "seed": args.seed,
         "results": rows,
     }, ensure_ascii=False, indent=2), encoding="utf-8")
     print(f"\n已写入 {out}")

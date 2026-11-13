@@ -26,6 +26,7 @@ outputs/*
 !outputs/figures/
 !outputs/figures/*.png
 !outputs/samples/*.txt
+!outputs/*.json
 *.pth
 *.pt
 *.bin
