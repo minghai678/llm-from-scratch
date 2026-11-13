@@ -27,6 +27,8 @@ outputs/*
 !outputs/figures/*.png
 !outputs/samples/*.txt
 !outputs/*.json
+!outputs/报告正文.pdf
+!outputs/作业三_源代码.zip
 *.pth
 *.pt
 *.bin
