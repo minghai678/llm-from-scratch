@@ -6,6 +6,8 @@
 
 远程仓库：<https://github.com/minghai678/llm-from-scratch>（私有）
 
+> 仓库只保留训练源码与环境配置；模型权重、训练数据、输出产物与报告均不入库（报告仅保留在本地）。
+
 ## 环境
 
 | 项目 | 值 |
@@ -79,7 +81,7 @@ python scripts/ablate.py
 ├── data/          # 原始语料与处理后数据（不入库）
 ├── models/        # 模型权重 / checkpoint（不入库）
 ├── outputs/       # 训练日志、生成样例、图表（不入库）
-├── docs/          # 文档（课程资料索引、报告草稿）
+├── docs/          # 报告与资料（仅本地保留，不入库）
 ├── ppt/           # 课程课件原始 PDF（不入库，见 docs/课程资料整理.md）
 ├── src/           # 源码（configs.py 规模预设、model.py GPT、data.py 数据加载）
 ├── scripts/       # 语料下载 / 预处理（预训练 + SFT）/ 训练 / 生成 / 绘图 / 冒烟测试

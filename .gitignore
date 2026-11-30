@@ -21,14 +21,6 @@ data/*
 !data/.gitkeep
 models/*
 !models/.gitkeep
-outputs/*
-!outputs/.gitkeep
-!outputs/figures/
-!outputs/figures/*.png
-!outputs/samples/*.txt
-!outputs/*.json
-!outputs/报告正文.pdf
-!outputs/作业三_源代码.zip
 *.pth
 *.pt
 *.bin
@@ -38,8 +30,19 @@ outputs/*
 *.npy
 *.npz
 
-# ===== 课程参考资料（原始课件，体积大） =====
+# ===== 训练产物（日志、样例、图表、评测 JSON）不入库 =====
+outputs/*
+!outputs/.gitkeep
+
+# ===== 报告与交付物（仅本地保留，不入库） =====
+docs/
+*.pdf
+*.docx
+作业三_源代码.zip
+
+# ===== 课程参考资料（课件、作业说明，体积大） =====
 ppt/
+作业三(2026).pdf
 
 # ===== 训练日志 / 结果 =====
 logs/
@@ -59,3 +62,4 @@ desktop.ini
 *.tmp
 *.bak
 *.swp
+~$*

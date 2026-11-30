@@ -3,14 +3,15 @@
 import re
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 import markdown
 
 ROOT = Path(__file__).resolve().parents[1]
-SRC = ROOT / "docs" / "报告正文.md"
+SRC = (Path(sys.argv[1]) if len(sys.argv) > 1 else ROOT / "docs" / "报告正文.md").resolve()
+PDF = (Path(sys.argv[2]) if len(sys.argv) > 2 else ROOT / "outputs" / "报告正文.pdf").resolve()
 HTML = ROOT / "outputs" / "report.html"
-PDF = ROOT / "outputs" / "报告正文.pdf"
 EDGE = Path(r"C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe")
 
 text = SRC.read_text(encoding="utf-8")
@@ -47,7 +48,9 @@ def wrap_tables(html):
             if end > 0:
                 end += len("</table>")
                 out.append(html[pos:i])
-                out.append('<div class="tbl">' + html[i:end] + "</div>")
+                seg = html[i:end]
+                cls = "tbl tall" if seg.count("<tr>") >= 12 else "tbl"
+                out.append('<div class="%s">' % cls + seg + "</div>")
                 pos = end
                 continue
         out.append(html[pos:j + 4])
@@ -58,33 +61,38 @@ def wrap_tables(html):
 body = wrap_tables(body)
 
 CSS = """
-@page { size: A4; margin: 18mm 17mm 18mm 17mm; }
+@page { size: A4; margin: 14mm 15mm 13mm 15mm; }
 html { -webkit-print-color-adjust: exact; }
-body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; font-size: 10.3pt;
-       line-height: 1.72; color: #111; margin: 0; }
+body { font-family: "Microsoft YaHei", "Segoe UI", sans-serif; font-size: 9.9pt;
+       line-height: 1.55; color: #111; margin: 0; }
 h1 { font-size: 19pt; text-align: center; margin: 0 0 6pt; line-height: 1.4; }
-h2 { font-size: 14.5pt; margin: 0 0 8pt; padding-bottom: 3pt; border-bottom: 1.5px solid #333;
-     break-before: page; }
+h2 { font-size: 14.5pt; margin: 14pt 0 7pt; padding-bottom: 3pt; border-bottom: 1.5px solid #333;
+     break-before: auto; }
 h2:first-of-type { break-before: auto; }
-h3 { font-size: 12pt; margin: 14pt 0 5pt; color: #1a3d6d; break-after: avoid; }
+h3 { font-size: 11.8pt; margin: 9pt 0 3.5pt; color: #1a3d6d; break-after: avoid; }
 h4 { font-size: 10.8pt; margin: 10pt 0 4pt; }
-p { margin: 0 0 6pt; text-align: justify; }
+p { margin: 0 0 4.2pt; text-align: justify; }
 ul, ol { margin: 0 0 7pt; padding-left: 20pt; }
 li { margin-bottom: 2pt; }
-img { display: block; max-width: 100%; margin: 8pt auto 4pt; }
-p.cap { text-align: center; font-size: 9.2pt; line-height: 1.55; margin: 2pt 8pt 10pt;
+img { display: block; max-width: 74%; max-height: 108mm; width: auto; margin: 6pt auto 3pt; }
+p.cap { text-align: center; font-size: 9pt; line-height: 1.5; margin: 2pt 8pt 8pt;
         color: #222; }
 p.cap strong { color: #000; }
-table { border-collapse: collapse; width: 100%; margin: 6pt 0 10pt; font-size: 8.4pt;
+table { border-collapse: collapse; width: 100%; margin: 5pt 0 8pt; font-size: 8.2pt;
         line-height: 1.45; break-inside: avoid; }
-th, td { border: 0.6pt solid #999; padding: 2.4pt 4pt; vertical-align: top; }
+th, td { border: 0.6pt solid #999; padding: 2pt 3.6pt; vertical-align: top; }
 th { background: #e8eef6; font-weight: 600; text-align: center; white-space: nowrap; }
 div.tbl { break-inside: avoid; margin: 6pt 0 10pt; }
+div.tbl.tall, div.tbl.tall table { break-inside: auto; }
+div.tbl.tall table { font-size: 7.9pt; line-height: 1.35; }
+div.tbl.tall th, div.tbl.tall td { padding: 1.6pt 3pt; }
+thead { display: table-header-group; }
+tr { break-inside: avoid; }
 div.tbl p.cap { margin: 0 0 4pt; }
 code { font-family: Consolas, "Courier New", monospace; font-size: 8.8pt;
        background: #f4f4f4; padding: 0 2pt; }
 pre { background: #f6f6f6; border: 0.6pt solid #ddd; padding: 5pt 7pt; font-size: 8.2pt;
-      line-height: 1.45; white-space: pre-wrap; break-inside: avoid; }
+      line-height: 1.45; white-space: pre-wrap; break-inside: auto; }
 pre code { background: none; padding: 0; }
 blockquote { margin: 6pt 0; padding: 2pt 10pt; border-left: 2.5pt solid #bbb; color: #444; }
 hr { border: none; border-top: 0.6pt solid #bbb; margin: 10pt 0; }
@@ -109,6 +117,8 @@ window.MathJax = {
 
 HTML.write_text(html, encoding="utf-8")
 cmd = [str(EDGE), "--headless=new", "--disable-gpu", "--no-pdf-header-footer",
+       "--no-first-run", "--no-default-browser-check",
+       "--user-data-dir=" + tempfile.mkdtemp(prefix="edgeprint-"),
        "--virtual-time-budget=120000", "--print-to-pdf=" + str(PDF), HTML.as_uri()]
 print("running:", " ".join(cmd[:3]), "...")
 r = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace")
@@ -140,7 +150,7 @@ try:
                 break
     if toc:
         d.set_toc(toc)
-    d.set_metadata({"title": "架构收益的预算依赖：在单张 8 GB 显卡上从零训练 124M GPT",
+    d.set_metadata({"title": "在 8 GB 显存上从零训练一个 124M 语言模型",
                     "author": "具身智能基础（2026）· 作业三",
                     "subject": "预训练、同预算消融与指令微调",
                     "keywords": "小语言模型; 配对评估; 显存墙; 消融实验"})
